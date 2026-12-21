@@ -250,7 +250,7 @@ const BLOCKCHAIN_PATTERNS = [
     {
         name: 'Zcash',
         symbol: 'ZEC',
-        explorer: 'https://explorer.zcha.in/accounts/',
+        explorer: 'https://zecblock.com/address/',
         color: 0xecb244,
         patterns: [
             { 

@@ -221,11 +221,18 @@ describe('bob-blockchain address lookups', () => {
         expect(field(i, 'Balance')).toBe('12.50000000 DOGE');
     });
 
-    it('shows a Zcash address from zcha.in', async () => {
-        getSpy.mockResolvedValue({ data: { balance: 3.25, totalRecv: 10, totalSent: 6.75, totalTx: 4 } });
+    it('shows a Zcash address from ZecBlock', async () => {
+        getSpy.mockResolvedValue({
+            data: { data: { address: ZEC_ADDR, balanceZat: '325000000', totalReceivedZat: '1000000000', totalSentZat: '675000000', txCount: 4, transactions: [] }, meta: {} }
+        });
         const i = await run('address', { blockchain: 'zec', address: ZEC_ADDR });
+        expect(getSpy.mock.calls[0][0]).toBe(`https://api.zecblock.com/v1/addresses/${ZEC_ADDR}?limit=1`);
+        expect(edata(i).url).toBe(`https://zecblock.com/address/${ZEC_ADDR}`);
         expect(field(i, 'Balance')).toBe('3.25000000 ZEC');
+        expect(field(i, 'Total Received')).toBe('10.00000000 ZEC');
+        expect(field(i, 'Total Sent')).toBe('6.75000000 ZEC');
         expect(field(i, 'Transaction Count')).toBe('4');
+        expect(edata(i).footer.text).toContain('ZecBlock');
     });
 
     it('tells the user when the provider returns no data', async () => {
@@ -332,6 +339,29 @@ describe('bob-blockchain transaction lookups', () => {
         expect(edata(i).url).toBe(`https://blockchair.com/litecoin/transaction/${TXID}`);
     });
 
+    it('shows a Zcash transaction from ZecBlock', async () => {
+        getSpy.mockResolvedValue({
+            data: {
+                data: {
+                    txid: TXID, blockHeight: '3538164', blockTime: '1793537849', confirmations: 10,
+                    feeZat: '10000', totalOutputZat: '88000',
+                    inputs: [{ address: 't1InA', value: '3000' }, { address: 't1InB', value: '95000' }],
+                    outputs: [{ address: 't1OutA', value: '3000' }, { address: 't1OutB', value: '85000' }]
+                },
+                meta: {}
+            }
+        });
+        const i = await run('transaction', { blockchain: 'zec', txid: TXID });
+        expect(getSpy.mock.calls[0][0]).toBe(`https://api.zecblock.com/v1/transactions/${TXID}`);
+        expect(edata(i).url).toBe(`https://zecblock.com/tx/${TXID}`);
+        expect(field(i, 'Status')).toBe('Confirmed');
+        expect(field(i, 'Block')).toBe('3538164');
+        expect(field(i, 'Amount')).toBe('0.00088000 ZEC');
+        expect(field(i, 'Fee')).toBe('0.00010000 ZEC');
+        expect(field(i, 'From')).toBe('t1InA\nt1InB');
+        expect(field(i, 'To')).toBe('t1OutA\nt1OutB');
+    });
+
     it('queries Sepolia for an Ethereum testnet transaction and links the testnet explorer', async () => {
         getSpy.mockResolvedValue({ data: { result: { hash: `0x${TXID}`, blockNumber: hex(5), value: hex(0), from: 'a', to: 'b' } } });
         const i = await run('transaction', { blockchain: 'eth', txid: TXID, network: 'testnet' });
@@ -381,6 +411,26 @@ describe('bob-blockchain block lookups', () => {
         getSpy.mockResolvedValue({ data: { ...btcBlock, tx: [{ inputs: [{ script: `03a1b2c3${tag}` }] }] } });
         const i = await run('block', { blockchain: 'btc', block: HASH });
         expect(field(i, 'Miner')).toContain('Foundry USA Pool');
+    });
+
+    it('looks up a Zcash block from ZecBlock', async () => {
+        getSpy.mockResolvedValue({
+            data: {
+                data: {
+                    height: '2229694', hash: HASH, timestamp: '1694919930', transaction_count: 2, size: 5702,
+                    difficulty: '73289031.2783143', solution: 'ab'.repeat(1344), miner_address: 't1Miner', transactions: [{}, {}]
+                },
+                meta: {}
+            }
+        });
+        const i = await run('block', { blockchain: 'zec', block: '2229694' });
+        expect(getSpy.mock.calls[0][0]).toBe('https://api.zecblock.com/v1/blocks/2229694');
+        expect(edata(i).url).toBe('https://zecblock.com/block/2229694');
+        expect(field(i, 'Height')).toBe('2229694');
+        expect(field(i, 'Hash')).toBe(HASH);
+        expect(field(i, 'Transactions')).toBe('2');
+        expect(field(i, 'Miner')).toBe('t1Miner');
+        expect(field(i, 'Solution Size')).toBe('1344');
     });
 
     it('looks up an Ethereum block by height with a hex tag', async () => {
@@ -486,7 +536,7 @@ describe('bob-blockchain: failures and request safety', () => {
             expect(config.maxContentLength).toBeGreaterThan(0);
         }
         expect([...hosts].sort()).toEqual([
-            'api.blockchair.com', 'api.etherscan.io', 'api.zcha.in', 'blockchain.info', 'dogechain.info'
+            'api.blockchair.com', 'api.etherscan.io', 'api.zecblock.com', 'blockchain.info', 'dogechain.info'
         ].sort());
     });
 });

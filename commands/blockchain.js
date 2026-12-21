@@ -29,7 +29,7 @@ const BLOCKCHAINS = [
     { name: 'Bitcoin Cash', value: 'bch', symbol: 'BCH', explorer: 'https://blockchair.com/bitcoin-cash/address/' },
     { name: 'Dogecoin', value: 'doge', symbol: 'DOGE', explorer: 'https://dogechain.info/address/' },
     { name: 'Dash', value: 'dash', symbol: 'DASH', explorer: 'https://blockchair.com/dash/address/' },
-    { name: 'Zcash', value: 'zec', symbol: 'ZEC', explorer: 'https://explorer.zcha.in/accounts/' },
+    { name: 'Zcash', value: 'zec', symbol: 'ZEC', explorer: 'https://zecblock.com/address/' },
     { name: 'Binance Smart Chain', value: 'bsc', symbol: 'BNB', explorer: 'https://bscscan.com/address/' },
     { name: 'Polygon', value: 'matic', symbol: 'MATIC', explorer: 'https://polygonscan.com/address/' }
 ];
@@ -820,11 +820,13 @@ async function fetchAddressData(blockchain, address, network = 'mainnet') {
             return response.data;
         }
         case 'zec': {
+            // ZecBlock API: totals are in the {data, meta} envelope; limit=1
+            // keeps the embedded transaction page small.
             const response = await axios.get(
-                `https://api.zcha.in/v2/mainnet/accounts/${address}`,
+                `https://api.zecblock.com/v1/addresses/${encodeURIComponent(address)}?limit=1`,
                 safeConfig
             );
-            return response.data;
+            return response.data?.data;
         }
         default:
             throw new Error(`API not available for ${blockchain}`);
@@ -871,10 +873,10 @@ async function fetchTransactionData(blockchain, txid, network = 'mainnet') {
         }
         case 'zec': {
             const response = await axios.get(
-                `https://api.zcha.in/v2/mainnet/transactions/${txid}`,
+                `https://api.zecblock.com/v1/transactions/${encodeURIComponent(txid)}`,
                 safeConfig
             );
-            return response.data;
+            return response.data?.data;
         }
         default:
             throw new Error(`API not available for ${blockchain}`);
@@ -925,14 +927,23 @@ async function fetchBlockData(blockchain, block, isHeight, network = 'mainnet') 
         }
         case 'zec': {
             const response = await axios.get(
-                `https://api.zcha.in/v2/mainnet/blocks/${encodeURIComponent(block)}`,
+                `https://api.zecblock.com/v1/blocks/${encodeURIComponent(block)}`,
                 safeConfig
             );
-            return response.data;
+            return response.data?.data;
         }
         default:
             throw new Error(`API not available for ${blockchain}`);
     }
+}
+
+/**
+ * Format a zatoshi amount (decimal string or number) as ZEC with 8 decimals
+ * @param {string|number} zat - Amount in zatoshi
+ * @returns {string} - Amount in ZEC
+ */
+function zatToZec(zat) {
+    return (Number(zat ?? 0) / 1e8).toFixed(8);
 }
 
 /**
@@ -1104,12 +1115,12 @@ function extractAddressSummary(blockchain, data, blockchainInfo, network = 'main
             }
             break;
         case 'zec':
-            // Zcash Explorer API
-            summary.balance = `${parseFloat(data.balance).toFixed(8)} ${blockchainInfo.symbol}`;
-            summary.totalReceived = `${parseFloat(data.totalRecv).toFixed(8)} ${blockchainInfo.symbol}`;
-            summary.totalSent = `${parseFloat(data.totalSent).toFixed(8)} ${blockchainInfo.symbol}`;
-            summary.txCount = data.totalTx.toString();
-            summary.dataSource = 'zcha.in';
+            // ZecBlock API: amounts are zatoshi decimal strings
+            summary.balance = `${zatToZec(data.balanceZat)} ${blockchainInfo.symbol}`;
+            summary.totalReceived = `${zatToZec(data.totalReceivedZat)} ${blockchainInfo.symbol}`;
+            summary.totalSent = `${zatToZec(data.totalSentZat)} ${blockchainInfo.symbol}`;
+            summary.txCount = String(data.txCount ?? 0);
+            summary.dataSource = 'ZecBlock';
             break;
     }
 
@@ -1261,29 +1272,25 @@ function extractTransactionSummary(blockchain, data, blockchainInfo, network = '
             break;
 
         case 'zec':
-            // Zcash Explorer API
+            // ZecBlock API: amounts are zatoshi decimal strings. Shielded
+            // inputs and outputs carry no public address and are not listed.
             summary.status = data.confirmations > 0 ? 'Confirmed' : 'Pending';
-            summary.block = data.blockHeight ? data.blockHeight.toString() : 'Pending';
-            summary.timestamp = data.timestamp ? new Date(data.timestamp * 1000).toUTCString() : 'Pending';
-            summary.amount = `${parseFloat(data.value).toFixed(8)} ${blockchainInfo.symbol}`;
-            summary.fee = `${parseFloat(data.fee).toFixed(8)} ${blockchainInfo.symbol}`;
+            summary.block = data.blockHeight ? String(data.blockHeight) : 'Pending';
+            summary.timestamp = data.blockTime ? new Date(Number(data.blockTime) * 1000).toUTCString() : 'Pending';
+            summary.amount = `${zatToZec(data.totalOutputZat)} ${blockchainInfo.symbol}`;
+            summary.fee = `${zatToZec(data.feeZat)} ${blockchainInfo.symbol}`;
 
-            // Join input/output addresses
-            if (data.vin && data.vin.length > 0) {
-                summary.from = data.vin.map(input =>
-                    input.addresses ? input.addresses.join(', ') : 'Unknown'
-                ).join('\n');
+            // Join transparent input/output addresses
+            if (data.inputs && data.inputs.length > 0) {
+                summary.from = data.inputs.map(input => input.address || 'Unknown').join('\n');
             }
 
-            if (data.vout && data.vout.length > 0) {
-                summary.to = data.vout.map(output =>
-                    output.scriptPubKey && output.scriptPubKey.addresses ?
-                    output.scriptPubKey.addresses.join(', ') : 'Unknown'
-                ).join('\n');
+            if (data.outputs && data.outputs.length > 0) {
+                summary.to = data.outputs.map(output => output.address || 'Unknown').join('\n');
             }
 
-            summary.dataSource = 'zcha.in';
-            summary.explorerUrl = `https://explorer.zcha.in/transactions/${data.hash}`;
+            summary.dataSource = 'ZecBlock';
+            summary.explorerUrl = `https://zecblock.com/tx/${data.txid}`;
             break;
     }
 
@@ -1449,23 +1456,26 @@ function extractBlockSummary(blockchain, data, blockchainInfo, network = 'mainne
             break;
 
         case 'zec':
-            // Zcash Explorer API
-            summary.height = data.height.toString();
+            // ZecBlock API
+            summary.height = String(data.height);
             summary.hash = data.hash;
-            summary.timestamp = new Date(data.timestamp * 1000).toUTCString();
-            summary.txCount = data.transactions.length.toString();
-            summary.size = `${data.size.toLocaleString()} bytes`;
-            summary.difficulty = data.difficulty.toLocaleString();
+            summary.timestamp = new Date(Number(data.timestamp) * 1000).toUTCString();
+            summary.txCount = String(data.transaction_count ?? (data.transactions || []).length);
+            summary.size = `${Number(data.size).toLocaleString()} bytes`;
+            summary.difficulty = Number(data.difficulty).toLocaleString();
+            summary.miner = data.miner_address || 'Unknown';
 
-            // Add specific Zcash fields
-            summary.additionalFields.push({
-                name: 'Solution Size',
-                value: data.solutionSize.toString(),
-                inline: true
-            });
+            // Add specific Zcash fields (Equihash solution, hex encoded)
+            if (data.solution) {
+                summary.additionalFields.push({
+                    name: 'Solution Size',
+                    value: String(data.solution.length / 2),
+                    inline: true
+                });
+            }
 
-            summary.dataSource = 'zcha.in';
-            summary.explorerUrl = `https://explorer.zcha.in/blocks/${data.hash}`;
+            summary.dataSource = 'ZecBlock';
+            summary.explorerUrl = `https://zecblock.com/block/${data.height}`;
             break;
     }
 
