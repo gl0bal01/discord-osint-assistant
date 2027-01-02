@@ -248,6 +248,19 @@ const BLOCKCHAIN_PATTERNS = [
         ]
     },
     {
+        name: 'Nano',
+        symbol: 'XNO',
+        explorer: 'https://nanexplorer.com/nano/account/',
+        color: 0x209ce9,
+        patterns: [
+            { 
+                regex: /^(?:nano|xrb)_[13][13-9a-km-uw-z]{59}$/, 
+                description: 'Nano address',
+                details: 'Base32 encoded, starts with nano_ (legacy xrb_), 65 characters total'
+            }
+        ]
+    },
+    {
         name: 'Zcash',
         symbol: 'ZEC',
         explorer: 'https://explorer.zcha.in/accounts/',
@@ -533,6 +546,8 @@ function calculateConfidence(address, pattern, blockchain) {
         confidence = 95; // Very specific to Litecoin
     } else if (blockchain.name === 'Dogecoin' && address.startsWith('D')) {
         confidence = 90; // Quite specific to Dogecoin
+    } else if (blockchain.name === 'Nano') {
+        confidence = 95; // nano_ / xrb_ prefix is specific to Nano
     } else if (blockchain.name.includes('Ethereum') && address.startsWith('0x')) {
         confidence = 75; // Could be any EVM chain
     } else if (pattern.description.includes('Legacy') && 
