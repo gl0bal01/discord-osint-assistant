@@ -15,6 +15,7 @@ const BTC_BECH32 = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 const BTC_LEGACY = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa';
 const ETH = '0x742d35Cc6634C0532925a3b8D3Ac0C4ad5d0B78a';
 const DOGE = 'DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L';
+const NANO = 'nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3';
 
 let cmd, getSpy, saveSpy;
 
@@ -95,6 +96,20 @@ describe('bob-blockchain-detect: detection', () => {
         const i = makeInteraction({ address: DOGE });
         await cmd.execute(i);
         expect(field(i, 'Top Matches').value.startsWith('1. **Dogecoin** (DOGE) - 90%')).toBe(true);
+    });
+
+    it.each([NANO, NANO.replace('nano_', 'xrb_')])('identifies %s as Nano only', async (address) => {
+        const i = makeInteraction({ address });
+        await cmd.execute(i);
+        expect(field(i, 'Detected Blockchain').value).toBe('**Nano** (XNO)');
+        expect(field(i, 'Confidence').value).toBe('100%');
+        expect(field(i, 'Block Explorer').value).toContain(`https://nanexplorer.com/nano/account/${address}`);
+    });
+
+    it('does not take a truncated nano_ address for Nano', async () => {
+        const i = makeInteraction({ address: NANO.slice(0, 40) });
+        await cmd.execute(i);
+        expect(JSON.stringify(last(i))).not.toContain('Nano');
     });
 
     it('lists Ethereum, BSC and Polygon for an EVM address and warns they are indistinguishable', async () => {
